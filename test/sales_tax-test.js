@@ -11,6 +11,7 @@
 
 var SalesTax = require("../");
 var assert = require("assert");
+var tax_rates = require("../res/sales_tax_rates.json");
 
 
 describe("node-sales-tax", function() {
@@ -18,9 +19,99 @@ describe("node-sales-tax", function() {
   var methodReferences = {
     getCurrentDate : SalesTax.__getCurrentDate
   };
+  var californiaTax = JSON.parse(JSON.stringify(tax_rates.US.states.CA));
+
+  function installLocalTaxFixture() {
+    tax_rates.US.states.CA = JSON.parse(JSON.stringify(californiaTax));
+
+    tax_rates.US.states.CA.cities = {
+      OAKLAND : {
+        rate : 0.008,
+        type : "local_sales_tax",
+
+        details : [
+          {
+            rate : 0.008,
+            type : "city"
+          }
+        ]
+      }
+    };
+
+    tax_rates.US.states.CA.postalCodes = {
+      "94107" : {
+        cities : {
+          "SAN FRANCISCO" : {
+            rate : 0.01,
+            type : "local_sales_tax",
+
+            details : [
+              {
+                rate : 0.0025,
+                type : "county"
+              },
+
+              {
+                rate : 0.005,
+                type : "city"
+              },
+
+              {
+                rate : 0.0025,
+                type : "district"
+              }
+            ],
+
+            before : {
+              "2026-01-01T00:00:00.000Z" : {
+                rate : 0.015,
+                type : "local_sales_tax",
+
+                details : [
+                  {
+                    rate : 0.005,
+                    type : "county"
+                  },
+
+                  {
+                    rate : 0.005,
+                    type : "city"
+                  },
+
+                  {
+                    rate : 0.005,
+                    type : "district"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+
+      "94108" : {
+        rate : 0.0075,
+        type : "local_sales_tax",
+
+        details : [
+          {
+            rate : 0.0025,
+            type : "county"
+          },
+
+          {
+            rate : 0.005,
+            type : "city"
+          }
+        ]
+      }
+    };
+  }
 
   // Reset library before each pass
   beforeEach(function() {
+    installLocalTaxFixture();
+
     // Ensure tax number validation is enabled before each pass
     SalesTax.setTaxOriginCountry(null, true);
     SalesTax.toggleEnabledTaxNumberValidation(true);
@@ -90,6 +181,29 @@ describe("node-sales-tax", function() {
     it("🇺🇸 should succeed checking for United States > California", function() {
       assert.ok(
         SalesTax.hasStateSalesTax("US", "CA"), "State should have sales tax"
+      );
+    });
+  });
+
+  describe("hasPostalCodeSalesTax", function() {
+    it("🇺🇸 should succeed checking United States > California > San Francisco postal code", function() {
+      assert.ok(
+        SalesTax.hasPostalCodeSalesTax("US", "CA", "94107", "San Francisco"),
+        "Postal code should have local sales tax"
+      );
+    });
+
+    it("🇺🇸 should fail checking an unknown United States postal code", function() {
+      assert.ok(
+        !SalesTax.hasPostalCodeSalesTax("US", "CA", "00000"),
+        "Postal code should not have local sales tax"
+      );
+    });
+
+    it("🇺🇸 should fail checking United States > California state-only local sales tax", function() {
+      assert.ok(
+        !SalesTax.hasPostalCodeSalesTax("US", "CA", "", "Oakland"),
+        "State-level city tax should not be considered postal code tax"
       );
     });
   });
@@ -534,6 +648,53 @@ describe("node-sales-tax", function() {
         });
     });
 
+    it("🇫🇷 should succeed acquiring France sales tax with object location and no regional tax [Spanish tax origin]", function() {
+      SalesTax.setTaxOriginCountry("ES", false);
+
+      return SalesTax.getSalesTax("FR", {})
+        .then(function(tax) {
+          assert.equal(
+            tax.type, "vat", "Tax type should be VAT"
+          );
+
+          assert.equal(
+            tax.rate, 0.21, "Tax rate should be 21%"
+          );
+
+          assert.equal(
+            tax.currency, "EUR", "Currency should be EUR"
+          );
+
+          assert.equal(
+            tax.area, "regional", "Tax area should be REGIONAL"
+          );
+
+          assert.equal(
+            tax.exchange, "consumer", "Tax exchange should be CONSUMER"
+          );
+
+          assert.equal(
+            tax.charge.direct, true, "Should perform a direct charge"
+          );
+
+          assert.equal(
+            tax.charge.reverse, false, "Should not perform a reverse charge"
+          );
+
+          assert.equal(
+            tax.details.length, 1, "Tax details should contain 1 tax rate"
+          );
+
+          assert.equal(
+            tax.details[0].type, "vat", "Tax details #1 type should be VAT"
+          );
+
+          assert.equal(
+            tax.details[0].rate, 0.21, "Tax details #1 rate should be 21%"
+          );
+        });
+    });
+
     it("🇫🇷 should succeed acquiring France sales tax with a tax-exempt tax number and no regional tax [Hungary tax origin]", function() {
       SalesTax.setTaxOriginCountry("HR", false);
 
@@ -703,6 +864,235 @@ describe("node-sales-tax", function() {
 
           assert.equal(
             tax.details[0].rate, 0.0825, "Tax details #1 rate should be 8.25%"
+          );
+        });
+    });
+
+    it("🇺🇸 should succeed acquiring United States > California local sales tax [no tax origin]", function() {
+      SalesTax.__getCurrentDate = function() {
+        return (new Date("2026-08-01T00:00:00.000Z"));
+      };
+
+      return SalesTax.getSalesTax("US", {
+        state      : "CA",
+        postalCode : "94107",
+        city       : "San Francisco"
+      })
+        .then(function(tax) {
+          assert.equal(
+            tax.type, "vat+county+city+district", "Tax type should include local components"
+          );
+
+          assert.equal(
+            tax.rate, 0.0925, "Tax rate should be 9.25%"
+          );
+
+          assert.equal(
+            tax.currency, "USD", "Currency should be USD"
+          );
+
+          assert.equal(
+            tax.details.length, 4, "Tax details should contain 4 tax rates"
+          );
+
+          assert.equal(
+            tax.details[0].type, "vat", "Tax details #1 type should be VAT"
+          );
+
+          assert.equal(
+            tax.details[0].rate, 0.0825, "Tax details #1 rate should be 8.25%"
+          );
+
+          assert.equal(
+            tax.details[1].type, "county", "Tax details #2 type should be COUNTY"
+          );
+
+          assert.equal(
+            tax.details[1].rate, 0.0025, "Tax details #2 rate should be 0.25%"
+          );
+
+          assert.equal(
+            tax.details[2].type, "city", "Tax details #3 type should be CITY"
+          );
+
+          assert.equal(
+            tax.details[2].rate, 0.005, "Tax details #3 rate should be 0.5%"
+          );
+
+          assert.equal(
+            tax.details[3].type, "district", "Tax details #4 type should be DISTRICT"
+          );
+
+          assert.equal(
+            tax.details[3].rate, 0.0025, "Tax details #4 rate should be 0.25%"
+          );
+
+          assert.equal(
+            tax.jurisdiction.country, "US", "Jurisdiction country should be US"
+          );
+
+          assert.equal(
+            tax.jurisdiction.state, "CA", "Jurisdiction state should be CA"
+          );
+
+          assert.equal(
+            tax.jurisdiction.postalCode, "94107", "Jurisdiction postal code should be 94107"
+          );
+
+          assert.equal(
+            tax.jurisdiction.city, "SAN FRANCISCO", "Jurisdiction city should be SAN FRANCISCO"
+          );
+
+          assert.equal(
+            tax.jurisdiction.matchedLevel, "postalCodeCity", "Jurisdiction should match postal code city"
+          );
+        });
+    });
+
+    it("🇺🇸 should trim United States > California local sales tax location [no tax origin]", function() {
+      return SalesTax.getSalesTax("US", {
+        state      : " CA ",
+        postalCode : " 94107 ",
+        city       : " San Francisco "
+      })
+        .then(function(tax) {
+          assert.equal(
+            tax.rate, 0.0925, "Tax rate should be 9.25%"
+          );
+
+          assert.equal(
+            tax.jurisdiction.state, "CA", "Jurisdiction state should be CA"
+          );
+
+          assert.equal(
+            tax.jurisdiction.postalCode, "94107", "Jurisdiction postal code should be 94107"
+          );
+
+          assert.equal(
+            tax.jurisdiction.city, "SAN FRANCISCO", "Jurisdiction city should be SAN FRANCISCO"
+          );
+
+          assert.equal(
+            tax.jurisdiction.matchedLevel, "postalCodeCity", "Jurisdiction should match postal code city"
+          );
+        });
+    });
+
+    it("🇺🇸 should succeed acquiring United States > California local sales tax with legacy local rate [no tax origin]", function() {
+      SalesTax.__getCurrentDate = function() {
+        return (new Date("2025-12-15T00:00:00.000Z"));
+      };
+
+      return SalesTax.getSalesTax("US", {
+        state      : "CA",
+        postalCode : "94107",
+        city       : "San Francisco"
+      })
+        .then(function(tax) {
+          assert.equal(
+            tax.rate, 0.0975, "Tax rate should be 9.75%"
+          );
+
+          assert.equal(
+            tax.details[1].rate, 0.005, "Tax details #2 rate should be 0.5%"
+          );
+
+          assert.equal(
+            tax.details[2].rate, 0.005, "Tax details #3 rate should be 0.5%"
+          );
+
+          assert.equal(
+            tax.details[3].rate, 0.005, "Tax details #4 rate should be 0.5%"
+          );
+        });
+    });
+
+    it("🇺🇸 should fallback to United States > California state sales tax for unknown postal code [no tax origin]", function() {
+      return SalesTax.getSalesTax("US", {
+        state      : "CA",
+        postalCode : "00000"
+      })
+        .then(function(tax) {
+          assert.equal(
+            tax.rate, 0.0825, "Tax rate should fallback to 8.25%"
+          );
+
+          assert.equal(
+            tax.details.length, 1, "Tax details should contain 1 tax rate"
+          );
+
+          assert.equal(
+            tax.jurisdiction.matchedLevel, "state", "Jurisdiction should match state"
+          );
+        });
+    });
+
+    it("🇺🇸 should fallback to United States > California postal code sales tax for unknown city [no tax origin]", function() {
+      return SalesTax.getSalesTax("US", {
+        state      : "CA",
+        postalCode : "94108",
+        city       : "Unknown"
+      })
+        .then(function(tax) {
+          assert.equal(
+            tax.rate, 0.09, "Tax rate should fallback to 9%"
+          );
+
+          assert.equal(
+            tax.details.length, 3, "Tax details should contain 3 tax rates"
+          );
+
+          assert.equal(
+            tax.jurisdiction.matchedLevel, "postalCode", "Jurisdiction should match postal code"
+          );
+        });
+    });
+
+    it("🇺🇸 should succeed acquiring United States > California city sales tax without postal code [no tax origin]", function() {
+      return SalesTax.getSalesTax("US", {
+        state : "CA",
+        city  : "Oakland"
+      })
+        .then(function(tax) {
+          assert.equal(
+            tax.rate, 0.0905, "Tax rate should be 9.05%"
+          );
+
+          assert.equal(
+            tax.details.length, 2, "Tax details should contain 2 tax rates"
+          );
+
+          assert.equal(
+            tax.jurisdiction.matchedLevel, "city", "Jurisdiction should match city"
+          );
+        });
+    });
+
+    it("🇺🇸 should succeed acquiring tax-exempt United States > California local sales tax [no tax origin]", function() {
+      return SalesTax.getSalesTax("US", {
+        state      : "CA",
+        postalCode : "94107",
+        city       : "San Francisco"
+      }, "01-1234567")
+        .then(function(tax) {
+          assert.equal(
+            tax.rate, 0.00, "Tax rate should be 0%"
+          );
+
+          assert.equal(
+            tax.exchange, "business", "Tax exchange should be BUSINESS"
+          );
+
+          assert.equal(
+            tax.charge.direct, false, "Should not perform a direct charge"
+          );
+
+          assert.equal(
+            tax.charge.reverse, true, "Should perform a reverse charge"
+          );
+
+          assert.equal(
+            tax.details.length, 0, "Tax details should be empty"
           );
         });
     });
@@ -1609,6 +1999,47 @@ describe("node-sales-tax", function() {
 
           assert.equal(
             tax.details[1].amount, 64.00, "Tax details #2 amount should be 64.00"
+          );
+        });
+    });
+
+    it("🇺🇸 should succeed processing United States > California local amount including sales tax (no tax number) [no tax origin]", function() {
+      SalesTax.__getCurrentDate = function() {
+        return (new Date("2026-08-01T00:00:00.000Z"));
+      };
+
+      return SalesTax.getAmountWithSalesTax("US", {
+        state      : "CA",
+        postalCode : "94107",
+        city       : "San Francisco"
+      }, 100.00)
+        .then(function(tax) {
+          assert.equal(
+            tax.type, "vat+county+city+district", "Tax type should include local components"
+          );
+
+          assert.equal(
+            tax.rate, 0.0925, "Tax rate should be 9.25%"
+          );
+
+          assert.equal(
+            tax.price, 100.00, "Base price should be 100.00"
+          );
+
+          assert.equal(
+            tax.total, 109.25, "Total price should be 109.25"
+          );
+
+          assert.equal(
+            tax.details.length, 4, "Tax details should contain 4 tax rates"
+          );
+
+          assert.equal(
+            tax.details[3].amount, 0.25, "Tax details #4 amount should be 0.25"
+          );
+
+          assert.equal(
+            tax.jurisdiction.matchedLevel, "postalCodeCity", "Jurisdiction should match postal code city"
           );
         });
     });

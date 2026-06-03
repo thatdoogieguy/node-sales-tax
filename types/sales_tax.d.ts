@@ -7,6 +7,20 @@
 
 
 declare namespace SalesTax {
+  interface SalesTaxLocation {
+    state?: string | null;
+    postalCode?: string | null;
+    city?: string | null;
+  }
+
+  interface SalesTaxJurisdiction {
+    country: string;
+    state: string | null;
+    postalCode: string | null;
+    city: string | null;
+    matchedLevel: "country" | "state" | "city" | "postalCode" | "postalCodeCity";
+  }
+
   interface SalesTaxResult {
     type: string;
     rate: number;
@@ -20,6 +34,7 @@ declare namespace SalesTax {
     };
 
     details: Array<{ type: string; rate: number }>;
+    jurisdiction?: SalesTaxJurisdiction;
   }
 
   interface SalesTaxAmountResult extends SalesTaxResult {
@@ -36,11 +51,22 @@ declare namespace SalesTax {
   class SalesTax {
     hasSalesTax(countryCode: string): boolean;
     hasStateSalesTax(countryCode: string, stateCode: string): boolean;
-    getSalesTax(countryCode: string, stateCode?: string | null, taxNumber?: string): Promise<SalesTaxResult>;
+    hasPostalCodeSalesTax(
+      countryCode: string,
+      stateCode: string,
+      postalCode: string,
+      city?: string,
+    ): boolean;
+
+    getSalesTax(
+      countryCode: string,
+      stateCode?: string | SalesTaxLocation | null,
+      taxNumber?: string,
+    ): Promise<SalesTaxResult>;
 
     getAmountWithSalesTax(
       countryCode: string,
-      stateCode?: string | null,
+      stateCode?: string | SalesTaxLocation | null,
       amount?: number,
       taxNumber?: string,
     ): Promise<SalesTaxAmountResult>;

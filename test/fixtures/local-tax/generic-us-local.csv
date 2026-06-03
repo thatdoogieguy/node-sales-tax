@@ -1,0 +1,2 @@
+country,state,postalCode,city,type,rate,source,effective
+US,CA,94107,San Francisco,local_sales_tax,0.0100,fixture-generic,2026-04-01

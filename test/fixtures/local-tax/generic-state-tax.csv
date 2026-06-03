@@ -1,0 +1,2 @@
+country,state,type,rate,currency,source,effective
+AU,VIC,gst,0.1,AUD,fixture-state,2026-04-01

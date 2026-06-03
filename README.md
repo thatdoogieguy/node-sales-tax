@@ -121,9 +121,36 @@ var unitedStatesCaliforniaHasSalesTax = SalesTax.hasStateSalesTax("US", "CA")  /
 var unitedStatesDelawareHasSalesTax = SalesTax.hasStateSalesTax("US", "DE")  // unitedStatesDelawareHasSalesTax === false
 ```
 
+### :white_check_mark: Check if a postal code has local sales tax
+
+**Prototype:** `SalesTax.hasPostalCodeSalesTax(countryCode<string>, stateCode<string>, postalCode<string>, city<string?>)<boolean>`
+
+**Notice: this method is origin-neutral. It means it return values regardless of your configured tax origin country.**
+
+:us: **Check some US postal codes for local sales tax** (returns `true` or `false`) after local tax data has been imported or configured:
+
+```javascript
+var sanFranciscoHasLocalSalesTax = SalesTax.hasPostalCodeSalesTax("US", "CA", "94107", "San Francisco")  // sanFranciscoHasLocalSalesTax === true
+var unknownPostalCodeHasLocalSalesTax = SalesTax.hasPostalCodeSalesTax("US", "CA", "00000")  // unknownPostalCodeHasLocalSalesTax === false
+```
+
+**Notice: postal code matching is only as precise as the bundled static tax data. Some countries and regions require street-address boundaries to determine the exact tax jurisdiction. If no postal code data is configured, this method returns `false`.**
+
+When local tax data is available, you may pass a location object to `getSalesTax` and `getAmountWithSalesTax` instead of the legacy `stateCode` string:
+
+```javascript
+{
+  state      : "CA",
+  postalCode : "94107",
+  city       : "San Francisco"
+}
+```
+
+The lookup combines configured tax components in this order: country, state, state-level city, postal code, then postal-code city. The returned tax object includes a `jurisdiction` field only for object-form lookups, which describes the normalized country, state, postal code, city and most-specific matched level.
+
 ### :white_check_mark: Get the sales tax for a customer
 
-**Prototype:** `SalesTax.getSalesTax(countryCode<string>, stateCode<string?>, taxNumber<string?>)<Promise<object>>`
+**Prototype:** `SalesTax.getSalesTax(countryCode<string>, stateCode<string|object?>, taxNumber<string?>)<Promise<object>>`
 
 **Notice: this method is origin-aware. It means it return values relative to your configured tax origin country.**
 
@@ -244,6 +271,63 @@ SalesTax.getSalesTax("US", "CA")
             rate : 0.0825
           }
         ]
+      }
+     */
+  });
+```
+
+:us: **Given an United States > California > San Francisco customer without any VAT number** (eg. a consumer), after local tax data has been imported or configured:
+
+```javascript
+SalesTax.getSalesTax("US", {
+  state      : "CA",
+  postalCode : "94107",
+  city       : "San Francisco"
+})
+  .then((tax) => {
+    // This customer has to pay state + local sales tax
+    /* tax ===
+      {
+        type     : "vat+county+city+district",
+        rate     : 0.0925,
+        currency : "USD",
+        area     : "worldwide",
+        exchange : "consumer",
+
+        charge   : {
+          direct  : true,
+          reverse : false
+        },
+
+        details  : [
+          {
+            type : "vat",
+            rate : 0.0825
+          },
+
+          {
+            type : "county",
+            rate : 0.0025
+          },
+
+          {
+            type : "city",
+            rate : 0.005
+          },
+
+          {
+            type : "district",
+            rate : 0.0025
+          }
+        ],
+
+        jurisdiction : {
+          country      : "US",
+          state        : "CA",
+          postalCode   : "94107",
+          city         : "SAN FRANCISCO",
+          matchedLevel : "postalCodeCity"
+        }
       }
      */
   });
@@ -406,7 +490,7 @@ SalesTax.getSalesTax("ES", null, "ESX12345523")
 
 ### :white_check_mark: Process the price including sales tax for a customer
 
-**Prototype:** `SalesTax.getAmountWithSalesTax(countryCode<string>, stateCode<string?>, amount<number?>, taxNumber<string?>)<Promise<object>>`
+**Prototype:** `SalesTax.getAmountWithSalesTax(countryCode<string>, stateCode<string|object?>, amount<number?>, taxNumber<string?>)<Promise<object>>`
 
 **Notice: this method is origin-aware. It means it return values relative to your configured tax origin country.**
 
@@ -440,6 +524,20 @@ SalesTax.getAmountWithSalesTax("EE", null, 100.00)
         ]
       }
      */
+  });
+```
+
+:us: **Given an United States > California > San Francisco customer, buying $100.00 of goods** (eg. a consumer), after local tax data has been imported or configured:
+
+```javascript
+SalesTax.getAmountWithSalesTax("US", {
+  state      : "CA",
+  postalCode : "94107",
+  city       : "San Francisco"
+}, 100.00)
+  .then((amountWithTax) => {
+    // This customer has to pay state + local sales tax
+    // amountWithTax.total === 109.25
   });
 ```
 
@@ -589,6 +687,95 @@ The offline data contained in the `sales-tax` library comes from different sourc
 
 - Tax data is pulled from [Value-added tax (VAT) rates — PwC](http://taxsummaries.pwc.com/ID/Value-added-tax-(VAT)-rates) (last updated: 27th June 2023).
 - Country currencies are pulled from: [Detailed Territory-Currency Information — Unicode](https://www.unicode.org/cldr/charts/42/supplemental/detailed_territory_currency_information.html) (last updated: 27th July 2023).
+
+Local tax data can also be imported from official static data files:
+
+**Generic state CSV** imports or updates state/province rates. Required columns are `country`, `state`, `rate` and `type` for new state entries. Optional columns are `currency`, `source` and `effective`. If a state already exists and `type` is empty, the importer preserves the existing type.
+
+```bash
+npm run import-local-tax-rates -- \
+  --source generic-csv \
+  --level state \
+  --input ./tmp/state-tax-rates.csv \
+  --output ./res/sales_tax_rates.json
+```
+
+Example state CSV:
+
+```csv
+country,state,type,rate,currency,source,effective
+AU,VIC,gst,0.1,AUD,official-static-file,2026-04-01
+```
+
+**Streamlined Sales Tax CSV** imports US local rates from separate rate and boundary files. The rate file must include `jurisdictionCode`, `type` and `rate`. The boundary file must include `state`, `jurisdictionCode`, `postalCode` and `city`. Optional rate columns are `source` and `effective`.
+
+```bash
+npm run import-local-tax-rates -- \
+  --source streamlined-sales-tax \
+  --rate-file ./tmp/streamlined-rate.csv \
+  --boundary-file ./tmp/streamlined-boundary.csv \
+  --output ./res/sales_tax_rates.json
+```
+
+Example Streamlined Sales Tax rate CSV:
+
+```csv
+state,jurisdictionCode,type,rate,source,effective
+NC,37135,county,0.0225,official-static-file,2026-04-01
+NC,37135,city,0.0075,official-static-file,2026-04-01
+```
+
+Example Streamlined Sales Tax boundary CSV:
+
+```csv
+state,jurisdictionCode,postalCode,city
+NC,37135,27514,Chapel Hill
+```
+
+**Generic postal-code CSV** imports city/postal-code local rates. Required columns are `country`, `state`, `postalCode`, `city` and `rate`. Optional columns are `type`, `source` and `effective`. If `type` is empty, it defaults to `local_sales_tax`.
+
+```bash
+npm run import-local-tax-rates -- \
+  --source generic-csv \
+  --level postal-code \
+  --input ./tmp/local-tax-rates.csv \
+  --output ./res/sales_tax_rates.json
+```
+
+Example postal-code CSV:
+
+```csv
+country,state,postalCode,city,type,rate,source,effective
+US,CA,94107,San Francisco,local_sales_tax,0.01,official-static-file,2026-04-01
+```
+
+`source` and `effective` are stored as metadata in the JSON output. They do not change runtime date selection. Use the existing `before` JSON object if a rate should change automatically based on the current date.
+
+Imported local tax data is stored under state entries. Postal-code data may contain a direct postal-code rate and/or city-specific entries:
+
+```json
+"US": {
+  "type": "none",
+  "rate": 0,
+  "currency": "USD",
+  "states": {
+    "CA": {
+      "type": "vat",
+      "rate": 0.0825,
+      "postalCodes": {
+        "94107": {
+          "cities": {
+            "SAN FRANCISCO": {
+              "type": "local_sales_tax",
+              "rate": 0.01
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
 
 **It is kept up-to-date year-by-year with tax changes worldwide.**
 

@@ -1,0 +1,3 @@
+state,jurisdictionCode,type,rate,source,effective
+NC,37001,county,0.0200,fixture-sst,2026-04-01
+NC,37001,city,0.0100,fixture-sst,2026-04-01
